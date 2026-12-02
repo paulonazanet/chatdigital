@@ -8,7 +8,9 @@ const { barramento } = require('./eventos');
 // E4, 3a parte: um estado por número (canal). Sem o número, vale o 1o (o "Principal") pra gravar, e
 // a leitura sem número junta todos: conectado só se TODOS os números ligados estão conectados.
 
-const estados = new Map(); // canalId -> { conectado, qr }
+const estados = new Map(); // canalId -> { conectado, qr, numero }
+// números desligados sozinhos por serem o mesmo WhatsApp de outro (até reiniciar): canalId -> { numero, comCanalId }
+const repetidos = new Map();
 
 function definir(canalId, estado) {
   estados.set(canalId, estado);
@@ -19,8 +21,25 @@ function definirQr(qr, canalId = 1) {
   definir(canalId, { conectado: false, qr });
 }
 
-function definirConectado(canalId = 1) {
-  definir(canalId, { conectado: true, qr: null });
+// numero: o telefone do WhatsApp que conectou (ex.: 5581999990000), para achar número repetido
+function definirConectado(canalId = 1, numero = null) {
+  repetidos.delete(canalId);
+  definir(canalId, { conectado: true, qr: null, numero });
+}
+
+/** Outro número já conectado com o mesmo WhatsApp? Devolve o id dele ou null */
+function canalComMesmoNumero(canalId, numero) {
+  if (!numero) return null;
+  for (const [id, e] of estados) if (id !== canalId && e.conectado && e.numero === numero) return id;
+  return null;
+}
+
+function marcarRepetido(canalId, numero, comCanalId) {
+  repetidos.set(canalId, { numero, comCanalId });
+}
+
+function obterRepetido(canalId) {
+  return repetidos.get(canalId) || null;
 }
 
 function definirDesconectado(canalId = 1) {
@@ -40,4 +59,4 @@ function obterEstado(canalId) {
   return { conectado: todos.length > 0 && todos.every((e) => e.conectado), qr: (estados.get(1) || {}).qr || null };
 }
 
-module.exports = { definirQr, definirConectado, definirDesconectado, esquecer, obterEstado };
+module.exports = { definirQr, definirConectado, definirDesconectado, esquecer, obterEstado, canalComMesmoNumero, marcarRepetido, obterRepetido };

@@ -391,7 +391,15 @@ function renderizarWhatsapp(req, res, extra = {}) {
     enderecoWebhook: `${req.protocol}://${req.get('host')}/webhook/whatsapp`,
     modelos: oficial.listarModelos(),
     // números pelo celular (E4, 3a parte): cada um com o estado, o QR Code e o fluxo dele
-    numeros: canais.listarCanais({ tipo: 'celular' }).map((c) => ({ ...c, estado: whatsappStatus.obterEstado(c.id) })),
+    numeros: canais.listarCanais({ tipo: 'celular' }).map((c) => {
+      const repetido = whatsappStatus.obterRepetido(c.id);
+      return {
+        ...c,
+        estado: whatsappStatus.obterEstado(c.id),
+        // desligado sozinho por ser o mesmo WhatsApp de outro número daqui
+        repetido: repetido && { ...repetido, comNome: canais.obterCanal(repetido.comCanalId)?.nome || 'outro número' },
+      };
+    }),
     fluxos: listarFluxos(),
     botoesInterativos: carregarNegocio().botoes_interativos !== false,
     erro: null,

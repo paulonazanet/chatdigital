@@ -282,8 +282,21 @@ async function iniciarBot(negocio, fluxoDoBoot, canal = { id: 1, nome: 'Principa
       }, espera);
     } else if (connection === 'open') {
       quedasSeguidas.delete(canal.id);
+      // o mesmo WhatsApp lido em dois números (o "+ Adicionar número" com o celular de um número que
+      // já está aqui): cada mensagem chegaria pelos dois. Fica o mais antigo; o outro é desligado.
+      const numero = String(sock.user?.id || '').split(/[:@]/)[0] || null;
+      const outroId = whatsappStatus.canalComMesmoNumero(canal.id, numero);
+      if (outroId !== null) {
+        if (outroId < canal.id) {
+          desligarRepetido(canal, sock, saveCreds, numero, outroId);
+          return;
+        }
+        const outro = require('./canais').obterCanal(outroId);
+        const sockOutro = require('./socket-atual').socketDoCanal(outroId);
+        if (outro) desligarRepetido(outro, sockOutro, null, numero, canal.id);
+      }
+      whatsappStatus.definirConectado(canal.id, numero);
       console.log(`Bot da ${negocio.nome} (${canal.nome}) conectado e pronto para atender.`);
-      whatsappStatus.definirConectado(canal.id);
     }
   });
 
@@ -316,6 +329,37 @@ async function iniciarBot(negocio, fluxoDoBoot, canal = { id: 1, nome: 'Principa
   return sock;
 }
 
+/**
+ * Desliga um número que é o mesmo WhatsApp de outro já conectado: marca como desligado, tira o
+ * aparelho da lista "Aparelhos conectados" do celular e apaga a pasta de login dele (ao ligar de
+ * novo, aparece um QR novo). A pasta "auth" (a do Principal) nunca é apagada.
+ */
+async function desligarRepetido(canal, sock, saveCreds, numero, comCanalId) {
+  const outro = require('./canais').obterCanal(comCanalId);
+  console.log(`O número "${canal.nome}" é o mesmo WhatsApp de "${outro?.nome || comCanalId}": desligado.`);
+  canaisParados.add(canal.id);
+  require('./canais').definirAtivo(canal.id, false);
+  whatsappStatus.esquecer(canal.id);
+  whatsappStatus.marcarRepetido(canal.id, numero, comCanalId);
+  if (sock) {
+    if (saveCreds) sock.ev.off('creds.update', saveCreds);
+    try {
+      await sock.logout();
+    } catch (erro) {
+      // já estava fechado: o aparelho fica na lista do celular até alguém tirar
+    }
+  }
+  require('./socket-atual').desligarCanal(canal.id);
+  const pasta = canal.pasta || 'auth';
+  if (pasta !== 'auth') {
+    try {
+      require('fs').rmSync(pastaDoCanal(canal), { recursive: true, force: true });
+    } catch (erro) {
+      console.error(`Não consegui apagar a pasta de login de "${canal.nome}":`, erro.message);
+    }
+  }
+}
+
 /** Desliga um número (desativado em Configurações > WhatsApp), sem deslogar o celular */
 function pararBot(canalId) {
   canaisParados.add(canalId);
@@ -323,4 +367,4 @@ function pararBot(canalId) {
   whatsappStatus.esquecer(canalId);
 }
 
-module.exports = { iniciarBot, pararBot, tratarMensagemRecebida, ehConversaDeCliente, construirVerificadorNumeroPermitido };
+module.exports = { iniciarBot, pararBot, desligarRepetido, tratarMensagemRecebida, ehConversaDeCliente, construirVerificadorNumeroPermitido };

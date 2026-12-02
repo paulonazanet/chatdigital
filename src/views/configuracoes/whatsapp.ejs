@@ -55,7 +55,11 @@
     <% numeros.forEach((n) => { %>
       <fieldset class="cartao-numero<%= n.ativo ? '' : ' cartao-numero-desligado' %>" id="numero-<%= n.id %>">
         <legend><%= n.nome %></legend>
-        <% if (!n.ativo) { %>
+        <% if (!n.ativo && n.repetido) { %>
+          <p class="erro">⚠️ Desligado sozinho: o QR Code foi lido com o mesmo WhatsApp do número <strong><%= n.repetido.comNome %></strong>
+            (<%= n.repetido.numero %>), que já está conectado aqui. Com os dois ligados, cada mensagem chegaria duas vezes.
+            Para um número a mais, leia o QR com o celular de <strong>outro</strong> WhatsApp.</p>
+        <% } else if (!n.ativo) { %>
           <p class="dica">Desligado. As conversas que vieram por ele continuam no histórico.</p>
         <% } else if (n.estado.conectado) { %>
           <p class="sucesso">✅ WhatsApp conectado: recebendo e enviando mensagens.</p>
@@ -84,6 +88,8 @@
       <input type="text" name="nome" maxlength="40" placeholder="Nome do número novo. Ex.: Suporte 2" required aria-label="Nome do número novo">
       <button type="submit">+ Adicionar número</button>
     </form>
+    <p class="dica">“Adicionar número” é só para um WhatsApp <strong>diferente</strong> (outro chip). Se um número caiu, leia o QR
+      de novo no quadro dele. O mesmo WhatsApp em dois quadros é desligado sozinho.</p>
     <p class="dica">Os fluxos são criados no menu <a href="/painel/fluxo">Fluxo</a> (Mais ▾ › Fluxos).</p>
   <% } %>
 
