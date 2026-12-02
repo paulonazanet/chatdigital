@@ -670,6 +670,12 @@ deixava apagar. Agora o `after()` fecha o banco, se ele foi aberto. `npm test`: 
   por isso `criado_em` não serve pra "quando abriu o atendimento"; use `aberta_em`
   (NULL = sem atendimento aberto; mensagem de cliente/atendente abre, finalizar/voltar ao início
   do fluxo fecha, mensagem do bot não mexe).
+- **WhatsApp recusou a versão do Baileys (02/12/2026)**: todos os números caíram em loop ("fechada.
+  Reconectando..." a cada 2 s, sem QR na tela), na Nazagás e na Eu no Digital ao mesmo tempo. Causa:
+  código 405 (Connection Failure) — o WhatsApp aposentou a versão do WhatsApp Web fixa no 7.0.0-rc14.
+  Correção: Baileys 7.0.0 e `bot.js` busca a versão atual (`fetchLatestWaWebVersion`, guardada 6 h);
+  o log mostra o código da queda e a reconexão espera 2 s, 4 s... até 60 s. Sinal para a próxima vez:
+  queda em loop em todos os clientes juntos = versão; `código 405` no log confirma.
 - **Baileys é não oficial** (engenharia reversa do WhatsApp Web): corrupção de sessão (Bad MAC)
   acontece, mas às vezes é bug nosso disfarçado — quando um campo some depois de atualizar a lib,
   olhar o código em `node_modules/@whiskeysockets/baileys`.

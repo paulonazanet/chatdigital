@@ -5,6 +5,7 @@ const {
   useMultiFileAuthState,
   downloadMediaMessage,
   DisconnectReason,
+  fetchLatestWaWebVersion,
 } = require('@whiskeysockets/baileys');
 
 const { processarMensagem, transferirParaHumano, obterEstadoConversa, iniciarFluxo } = require('./flow-engine');
@@ -214,14 +215,42 @@ async function tratarMensagemRecebida(sock, msg, negocio, fluxo, { canalId = nul
   await avisarSeSemAtendente(sock, numero, negocio, sincronizacao);
 }
 
+// quedas seguidas de cada número (zera ao conectar), para espaçar as reconexões
+const quedasSeguidas = new Map();
+
+// versão atual do WhatsApp Web, guardada por 6 h; se não conseguir buscar, fica a da biblioteca
+let versaoGuardada = null;
+let versaoBuscadaEm = 0;
+async function versaoDoWhatsAppWeb() {
+  if (versaoGuardada && Date.now() - versaoBuscadaEm < 6 * 60 * 60 * 1000) return versaoGuardada;
+  try {
+    const { version, isLatest, error } = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) });
+    if (isLatest) {
+      versaoGuardada = version;
+      versaoBuscadaEm = Date.now();
+      console.log(`Versão do WhatsApp Web: ${version.join('.')}`);
+      return version;
+    }
+    console.error('Não consegui buscar a versão do WhatsApp Web, usando a da biblioteca:', error?.message || error);
+  } catch (erro) {
+    console.error('Não consegui buscar a versão do WhatsApp Web, usando a da biblioteca:', erro.message);
+  }
+  return versaoGuardada; // a última que deu certo, ou null (fica a da biblioteca)
+}
+
 async function iniciarBot(negocio, fluxoDoBoot, canal = { id: 1, nome: 'Principal', pasta: 'auth' }) {
   canaisParados.delete(canal.id);
   const { state, saveCreds } = await useMultiFileAuthState(pastaDoCanal(canal));
+
+  // pede ao WhatsApp a versão atual do WhatsApp Web: com a versão fixa da biblioteca, quando o
+  // WhatsApp aposenta a versão, a conexão cai em loop sem mostrar QR (aconteceu em 02/12/2026)
+  const versao = await versaoDoWhatsAppWeb();
 
   const sock = makeWASocket({
     auth: state,
     logger,
     printQRInTerminal: false,
+    ...(versao ? { version: versao } : {}),
   });
   definirSocket(sock, canal.id);
 
@@ -237,13 +266,22 @@ async function iniciarBot(negocio, fluxoDoBoot, canal = { id: 1, nome: 'Principa
     }
 
     if (connection === 'close') {
-      const deveReconectar =
-        lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+      const codigo = lastDisconnect?.error?.output?.statusCode;
+      const deveReconectar = codigo !== DisconnectReason.loggedOut;
       if (canaisParados.has(canal.id)) return; // desligado na tela: fica parado
-      console.log(`Conexão do WhatsApp (${canal.nome}) fechada.`, deveReconectar ? 'Reconectando...' : 'Sessão encerrada (escaneie o QR de novo).');
+      const motivo = `código ${codigo ?? '?'}${lastDisconnect?.error?.message ? `: ${lastDisconnect.error.message}` : ''}`;
+      console.log(`Conexão do WhatsApp (${canal.nome}) fechada (${motivo}).`, deveReconectar ? 'Reconectando...' : 'Sessão encerrada (escaneie o QR de novo).');
       whatsappStatus.definirDesconectado(canal.id);
-      if (deveReconectar) iniciarBot(negocio, fluxoDoBoot, canal);
+      if (!deveReconectar) return;
+      // espera um pouco antes de tentar de novo (dobra a cada queda seguida, até 60 s): sem isso,
+      // uma recusa do WhatsApp vira uma reconexão a cada 2 s, o dia inteiro
+      const espera = Math.min(60000, 2000 * 2 ** Math.min(quedasSeguidas.get(canal.id) || 0, 5));
+      quedasSeguidas.set(canal.id, (quedasSeguidas.get(canal.id) || 0) + 1);
+      setTimeout(() => {
+        if (!canaisParados.has(canal.id)) iniciarBot(negocio, fluxoDoBoot, canal);
+      }, espera);
     } else if (connection === 'open') {
+      quedasSeguidas.delete(canal.id);
       console.log(`Bot da ${negocio.nome} (${canal.nome}) conectado e pronto para atender.`);
       whatsappStatus.definirConectado(canal.id);
     }
