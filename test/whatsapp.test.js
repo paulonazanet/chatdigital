@@ -111,3 +111,22 @@ test('Configurações > WhatsApp: mostra desconectado, depois QR Code, depois co
 
   console.log('OK: Configurações > WhatsApp — desconectado, QR Code, conectado, permissão');
 });
+
+test('sessão encerrada pelo WhatsApp (401): a pasta velha é guardada ao lado, pra aparecer QR novo', () => {
+  const { guardarSessaoEncerrada } = require('../src/bot');
+  const pasta = path.join(diretorioTeste, 'auth-encerrada-teste');
+  // sem creds.json (pasta nova, nunca leu QR): nada a guardar, o bot fica parado
+  fs.mkdirSync(pasta, { recursive: true });
+  assert.strictEqual(guardarSessaoEncerrada(pasta), null);
+  assert.ok(fs.existsSync(pasta));
+  // com sessão: vai para "<pasta>-encerrada" e a pasta some (o próximo início mostra QR)
+  fs.writeFileSync(path.join(pasta, 'creds.json'), '{"velha":1}');
+  assert.strictEqual(guardarSessaoEncerrada(pasta), `${pasta}-encerrada`);
+  assert.ok(!fs.existsSync(pasta));
+  assert.strictEqual(fs.readFileSync(path.join(`${pasta}-encerrada`, 'creds.json'), 'utf8'), '{"velha":1}');
+  // de novo: a guardada anterior é trocada pela mais nova (uma só por número)
+  fs.mkdirSync(pasta);
+  fs.writeFileSync(path.join(pasta, 'creds.json'), '{"velha":2}');
+  assert.strictEqual(guardarSessaoEncerrada(pasta), `${pasta}-encerrada`);
+  assert.strictEqual(fs.readFileSync(path.join(`${pasta}-encerrada`, 'creds.json'), 'utf8'), '{"velha":2}');
+});

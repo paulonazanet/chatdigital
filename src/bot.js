@@ -270,9 +270,21 @@ async function iniciarBot(negocio, fluxoDoBoot, canal = { id: 1, nome: 'Principa
       const deveReconectar = codigo !== DisconnectReason.loggedOut;
       if (canaisParados.has(canal.id)) return; // desligado na tela: fica parado
       const motivo = `código ${codigo ?? '?'}${lastDisconnect?.error?.message ? `: ${lastDisconnect.error.message}` : ''}`;
-      console.log(`Conexão do WhatsApp (${canal.nome}) fechada (${motivo}).`, deveReconectar ? 'Reconectando...' : 'Sessão encerrada (escaneie o QR de novo).');
+      console.log(`Conexão do WhatsApp (${canal.nome}) fechada (${motivo}).`, deveReconectar ? 'Reconectando...' : 'Sessão encerrada pelo WhatsApp.');
       whatsappStatus.definirDesconectado(canal.id);
-      if (!deveReconectar) return;
+      if (!deveReconectar) {
+        // o WhatsApp encerrou a sessão (aparelho tirado do celular ou derrubado por ele): com a pasta de
+        // login velha, nunca mais aparece QR. Guarda a pasta ao lado e liga de novo, que mostra um QR novo
+        // na tela. Sem sessão guardada (já era uma pasta nova), fica parado, pra não girar em volta.
+        sock.ev.off('creds.update', saveCreds); // senão a sessão velha volta a ser gravada na pasta nova
+        const guardada = guardarSessaoEncerrada(pastaDoCanal(canal));
+        if (!guardada) return;
+        console.log(`Sessão velha de "${canal.nome}" guardada em ${guardada}. Leia o QR novo em Configurações > WhatsApp.`);
+        setTimeout(() => {
+          if (!canaisParados.has(canal.id)) iniciarBot(negocio, fluxoDoBoot, canal);
+        }, 2000);
+        return;
+      }
       // espera um pouco antes de tentar de novo (dobra a cada queda seguida, até 60 s): sem isso,
       // uma recusa do WhatsApp vira uma reconexão a cada 2 s, o dia inteiro
       const espera = Math.min(60000, 2000 * 2 ** Math.min(quedasSeguidas.get(canal.id) || 0, 5));
@@ -361,10 +373,29 @@ async function desligarRepetido(canal, sock, saveCreds, numero, comCanalId) {
 }
 
 /** Desliga um número (desativado em Configurações > WhatsApp), sem deslogar o celular */
+/**
+ * Tira do caminho a pasta de login de uma sessão que o WhatsApp encerrou (código 401): renomeia para
+ * "<pasta>-encerrada" (uma só por número; a anterior é apagada). Devolve o caminho novo, ou null se
+ * a pasta não tinha sessão (sem creds.json), e aí não há o que guardar.
+ */
+function guardarSessaoEncerrada(pasta) {
+  const fs = require('fs');
+  if (!fs.existsSync(require('path').join(pasta, 'creds.json'))) return null;
+  const destino = `${pasta}-encerrada`;
+  try {
+    fs.rmSync(destino, { recursive: true, force: true });
+    fs.renameSync(pasta, destino);
+    return destino;
+  } catch (erro) {
+    console.error(`Não consegui guardar a sessão encerrada em ${destino}:`, erro.message);
+    return null;
+  }
+}
+
 function pararBot(canalId) {
   canaisParados.add(canalId);
   require('./socket-atual').desligarCanal(canalId);
   whatsappStatus.esquecer(canalId);
 }
 
-module.exports = { iniciarBot, pararBot, desligarRepetido, tratarMensagemRecebida, ehConversaDeCliente, construirVerificadorNumeroPermitido };
+module.exports = { iniciarBot, pararBot, desligarRepetido, guardarSessaoEncerrada, tratarMensagemRecebida, ehConversaDeCliente, construirVerificadorNumeroPermitido };
