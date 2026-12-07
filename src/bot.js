@@ -19,6 +19,9 @@ const {
   definirNomeDoPerfil,
   acharMensagemPorWaId,
   registrarReacao,
+  silenciarBot,
+  botQuieto,
+  conversaExistente,
 } = require('./conversas');
 const { definirSocket } = require('./socket-atual');
 const { situacaoDoNumero } = require('./contatos');
@@ -120,7 +123,8 @@ async function enviarComSeguranca(sock, numero, texto, interativo = null) {
  */
 // `canalId`: por qual número (E4, 3a parte) a mensagem chegou; a conversa passa a responder por ele
 async function tratarMensagemRecebida(sock, msg, negocio, fluxo, { canalId = null } = {}) {
-  if (!msg.message || msg.key.fromMe) return;
+  if (!msg.message) return;
+  if (msg.key.fromMe) return tratarMensagemPeloCelular(sock, msg, { canalId });
   const numero = msg.key.remoteJid;
   if (!ehConversaDeCliente(numero)) return; // ignora grupos, Status, canais etc.
   if (!numeroPermitido(numero, msg.key.remoteJidAlt)) return; // modo de teste: ignora quem não está na lista
@@ -149,7 +153,12 @@ async function tratarMensagemRecebida(sock, msg, negocio, fluxo, { canalId = nul
   // fluxo do número por onde chegou (cada número pode ter o seu bot)
   if (canalId) fluxo = require('./fluxo').carregarFluxoDoCanal(canalId);
 
-  if (situacao === 'ignorado') {
+  // bot quieto: alguém da empresa falou com essa pessoa pelo celular há pouco (ver
+  // tratarMensagemPeloCelular). Guarda no histórico, sem bot e sem Fila. Se a conversa já está com
+  // atendente, segue o normal (o bot já não responde e a Fila precisa saber).
+  const quieto = situacao !== 'ignorado' && (botQuieto(numero) || (!!msg.key.remoteJidAlt && botQuieto(msg.key.remoteJidAlt)))
+    && !obterEstadoConversa(numero, fluxo).humano;
+  if (situacao === 'ignorado' || quieto) {
     const rotulo = texto ? null : identificarMidia(msg.message)?.rotulo;
     if (texto || rotulo) {
       registrarMensagem(numero, 'cliente', texto || `[cliente enviou ${rotulo}]`, null, null, { ...extra, semAtendimento: true });
@@ -213,6 +222,39 @@ async function tratarMensagemRecebida(sock, msg, negocio, fluxo, { canalId = nul
     await enviarComSeguranca(sock, numero, resposta, opcoesParaBotoes(numero, resposta, negocio, fluxo));
   }
   await avisarSeSemAtendente(sock, numero, negocio, sincronizacao);
+}
+
+/**
+ * Mensagem que saiu do próprio número sem passar pelo painel: alguém da empresa escreveu pelo
+ * celular ou pelo WhatsApp Web. O que o painel, o bot, os lembretes e as campanhas mandam chega do
+ * Baileys como "append" e nem passa por aqui. Se a configuração `silencio_celular_horas` (Configurações
+ * > WhatsApp) for maior que 0, a mensagem entra no histórico e o bot fica quieto nessa conversa por
+ * esse tempo, pra não mandar o menu a quem o dono chamou (ex.: um fornecedor). Com 0, nada muda.
+ */
+async function tratarMensagemPeloCelular(sock, msg, { canalId = null } = {}) {
+  const horas = Number(require('./negocio').carregarNegocio().silencio_celular_horas) || 0;
+  if (horas <= 0) return;
+  if (!ehConversaDeCliente(msg.key.remoteJid)) return;
+  if (msg.message.reactionMessage || msg.message.protocolMessage) return;
+  const texto = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+  const rotulo = texto ? null : identificarMidia(msg.message)?.rotulo;
+  if (!texto && !rotulo) return;
+  // o mesmo contato pode ter dois endereços (o número e o @lid): a resposta dele pode chegar por
+  // qualquer um, então o silêncio vale para os dois e a mensagem vai para a conversa que já existe
+  const enderecos = [msg.key.remoteJid, msg.key.remoteJidAlt].filter(ehConversaDeCliente);
+  const pn = enderecos.find((e) => e.endsWith('@s.whatsapp.net'));
+  if (pn && !enderecos.some((e) => e.endsWith('@lid'))) {
+    const lid = await sock?.signalRepository?.lidMapping?.getLIDForPN?.(pn).catch(() => null);
+    if (lid) enderecos.push(lid);
+  }
+  if (enderecos.some((e) => situacaoDoNumero(e) === 'bloqueado')) return;
+  if (enderecos.some((e) => acharMensagemPorWaId(e, msg.key.id))) return; // já está no histórico (saiu do painel)
+  const numero = conversaExistente(enderecos) || enderecos.find((e) => e.endsWith('@lid')) || msg.key.remoteJid;
+  registrarMensagem(numero, 'atendente', `📱 Pelo celular: ${texto || `[${rotulo}]`}`, null, null, {
+    waId: msg.key.id, deMim: true, canalId, semAtendimento: true,
+  });
+  if (pn) definirNumeroExibicao(numero, pn.replace('@s.whatsapp.net', ''));
+  silenciarBot(enderecos, horas);
 }
 
 // quedas seguidas de cada número (zera ao conectar), para espaçar as reconexões
@@ -398,4 +440,4 @@ function pararBot(canalId) {
   whatsappStatus.esquecer(canalId);
 }
 
-module.exports = { iniciarBot, pararBot, desligarRepetido, guardarSessaoEncerrada, tratarMensagemRecebida, ehConversaDeCliente, construirVerificadorNumeroPermitido };
+module.exports = { iniciarBot, pararBot, tratarMensagemPeloCelular, desligarRepetido, guardarSessaoEncerrada, tratarMensagemRecebida, ehConversaDeCliente, construirVerificadorNumeroPermitido };

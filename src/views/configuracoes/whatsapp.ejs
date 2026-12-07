@@ -11,6 +11,7 @@
     codigo: 'Código de verificação trocado. Atualize na Meta (Webhook > Verify token).',
     modelos: 'Modelos atualizados com os da Meta.',
     botoes: 'Escolha dos botões salva. Vale já nas próximas mensagens do bot.',
+    celular: 'Escolha salva. Vale já na próxima mensagem mandada pelo celular.',
   };
   const c = config;
   const SITUACAO = { APPROVED: 'Aprovado', PENDING: 'Em análise', REJECTED: 'Recusado', PAUSED: 'Pausado', DISABLED: 'Desativado' };
@@ -49,6 +50,17 @@
   </fieldset>
 
   <% if (emUso !== 'oficial') { %>
+    <fieldset>
+      <legend>Mensagem mandada pelo celular</legend>
+      <form method="post" action="/painel/configuracoes/whatsapp/celular">
+        <label>Quando alguém da empresa escreve pelo celular ou pelo WhatsApp Web (fora do painel), o robô fica quieto naquela conversa por
+          <input type="number" name="silencio_celular_horas" min="0" max="72" value="<%= silencioCelularHoras %>" style="width:5em"> horas</label>
+        <p class="dica-inline">Serve para o robô não mandar o menu a quem você chamou pelo celular (um fornecedor, por exemplo). A mensagem
+          aparece no histórico da conversa como "📱 Pelo celular". <strong>0 = desligado</strong>: o robô atende normalmente.</p>
+        <p><button type="submit" class="botao-pequeno">Salvar</button></p>
+      </form>
+    </fieldset>
+
     <h2>Números</h2>
     <p class="dica">Cada número é um WhatsApp ligado pelo QR Code. Todas as conversas caem na mesma Fila, mostrando por qual número
       chegaram, e a resposta sai pelo mesmo número. Cada número usa o <strong>fluxo do bot</strong> escolhido (pode ser o mesmo para todos).</p>

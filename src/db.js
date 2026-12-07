@@ -519,6 +519,8 @@ db.exec(`
 `);
 db.prepare("INSERT OR IGNORE INTO canais (id, nome, pasta, criado_em) VALUES (1, 'Principal', 'auth', ?)").run(new Date().toISOString());
 if (!colunaExiste('conversas', 'canal_id')) db.exec('ALTER TABLE conversas ADD COLUMN canal_id INTEGER');
+// mensagem mandada pelo celular ou WhatsApp Web (fora do painel): o bot fica quieto até esta hora
+if (!colunaExiste('conversas', 'bot_quieto_ate')) db.exec('ALTER TABLE conversas ADD COLUMN bot_quieto_ate TEXT');
 // fluxos: cada número pode ter o seu bot. O 1 é o "Principal" (o arquivo config/fluxo.json, sem
 // conteúdo aqui); os outros guardam o fluxo inteiro em JSON. fluxo_versoes passa a ser por fluxo.
 db.exec(`

@@ -409,6 +409,7 @@ function renderizarWhatsapp(req, res, extra = {}) {
     }),
     fluxos: listarFluxos(),
     botoesInterativos: carregarNegocio().botoes_interativos !== false,
+    silencioCelularHoras: Number(carregarNegocio().silencio_celular_horas) || 0,
     erro: null,
     aviso: req.query.aviso || null,
     ...extra,
@@ -450,6 +451,12 @@ router.post('/whatsapp/numeros/:id/ativo', async (req, res) => {
 router.post('/whatsapp/botoes', (req, res) => {
   salvarConfiguracoes({ botoes_interativos: req.body.botoes_interativos === '1' });
   res.redirect('/painel/configuracoes/whatsapp?aviso=botoes');
+});
+// mensagem mandada pelo celular ou WhatsApp Web: quantas horas o bot fica quieto naquela conversa (0 = desligado)
+router.post('/whatsapp/celular', (req, res) => {
+  const horas = Math.min(72, Math.max(0, Math.round(Number(req.body.silencio_celular_horas) || 0)));
+  salvarConfiguracoes({ silencio_celular_horas: horas });
+  res.redirect('/painel/configuracoes/whatsapp?aviso=celular');
 });
 // Custos da Meta (API oficial): modelos mandados no mês, por tipo, e a estimativa em reais
 function renderizarCustos(req, res, extra = {}) {

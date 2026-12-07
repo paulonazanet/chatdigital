@@ -75,7 +75,7 @@ function registrarMensagem(numero, remetente, texto, midia = null, atendenteId =
   if (remetente !== 'bot' && !extra.semAtendimento) {
     db.prepare('UPDATE conversas SET aberta_em = COALESCE(aberta_em, ?) WHERE id = ?').run(agora, conversa.id);
   }
-  if (remetente === 'atendente') atendimentos.registrarRespostaDoAtendente(conversa.id, atendenteId);
+  if (remetente === 'atendente' && !extra.semAtendimento) atendimentos.registrarRespostaDoAtendente(conversa.id, atendenteId);
   // Cliente voltou a escrever — se tinha lembrete de inatividade pendente, não faz mais sentido.
   if (remetente === 'cliente') {
     db.prepare('UPDATE conversas SET lembrete_inatividade_em = NULL WHERE id = ?').run(conversa.id);
@@ -353,7 +353,30 @@ function finalizarConversa(id, como = 'atendente', motivo = null) {
   atendimentos.fecharAtendimento(id, como, motivo);
 }
 
+/** Bot quieto nesta conversa por `horas` a partir de agora (mensagem mandada pelo celular, fora do painel). */
+// `numeros`: um endereço ou vários (o mesmo contato em @s.whatsapp.net e @lid); só mexe nas conversas que existem
+function silenciarBot(numeros, horas) {
+  const ate = new Date(Date.now() + horas * 60 * 60 * 1000).toISOString();
+  for (const numero of [].concat(numeros)) db.prepare('UPDATE conversas SET bot_quieto_ate = ? WHERE numero = ?').run(ate, numero);
+  return ate;
+}
+
+/** Dos endereços do mesmo contato, o que já tem conversa (ou null) */
+function conversaExistente(numeros) {
+  for (const numero of numeros) if (db.prepare('SELECT 1 FROM conversas WHERE numero = ?').get(numero)) return numero;
+  return null;
+}
+
+/** O bot está quieto nesta conversa agora? */
+function botQuieto(numero) {
+  const linha = db.prepare('SELECT bot_quieto_ate FROM conversas WHERE numero = ?').get(numero);
+  return !!(linha?.bot_quieto_ate && linha.bot_quieto_ate > new Date().toISOString());
+}
+
 module.exports = {
+  silenciarBot,
+  conversaExistente,
+  botQuieto,
   obterOuCriarConversa,
   registrarMensagem,
   registrarNotaInterna,
