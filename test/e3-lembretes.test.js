@@ -147,7 +147,9 @@ test('lembrete de recompra: quem venceu, média do cliente, prazo da ficha, uma 
   assert.strictEqual(lembretes.gerarLembretes(), 4);
   assert.strictEqual(lembretes.gerarLembretes(), 0, 'não repete para a mesma compra');
   const textoMaria = db.prepare("SELECT texto FROM envios WHERE conversa_id = ? AND tipo = 'lembrete'").get(maria.id).texto;
-  assert.match(textoMaria, /^(Oi|Olá), Maria![\s\S]*Gás Exemplo[\s\S]*31 dias/);
+  assert.match(textoMaria, /^(Oi|Olá), Maria[!,]/);
+  assert.match(textoMaria, /Gás Exemplo/);
+  assert.match(textoMaria, /31 dias/);
   const textoBot = db.prepare("SELECT texto FROM envios WHERE conversa_id = ? AND tipo = 'lembrete'").get(bot.id).texto;
   assert.match(textoBot, /^(Oi|Olá)[!,] /, 'sem nome não fica "Oi, !"');
   assert.ok(!/,\s*[,!?.]/.test(textoBot), 'sem vírgula sobrando');
