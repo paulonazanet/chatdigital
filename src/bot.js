@@ -84,8 +84,20 @@ function mensagemCitada(numero, mensagem) {
   return conteudo ? acharMensagemPorWaId(numero, conteudo.contextInfo.stanzaId) : null;
 }
 
-async function avisarSeSemAtendente(sock, numero, negocio, sincronizacao) {
-  // setor fora do horário próprio (ou feriado): manda o aviso do setor
+// O bot acabou de mandar a mensagem do feriado (bloco Horário do fluxo)? Compara os trechos fixos
+// do texto, sem as variáveis ({{cliente.nome}} etc.), com o que saiu nesta resposta.
+function jaMandouMensagemDoFeriado(textoEnviado) {
+  const feriado = require('./feriados').feriadoAgora();
+  if (!feriado?.mensagem || !textoEnviado) return false;
+  const trechos = feriado.mensagem.split(/\{\{[^}]*\}\}/).map((t) => t.trim()).filter(Boolean);
+  return trechos.length > 0 && trechos.every((t) => textoEnviado.includes(t));
+}
+
+// `textoEnviado`: o que o bot mandou nesta mesma resposta (pra não repetir aviso de fechado)
+async function avisarSeSemAtendente(sock, numero, negocio, sincronizacao, textoEnviado = '') {
+  // setor fora do horário próprio (ou feriado): manda o aviso do setor. Num feriado em que o bot já
+  // mandou a mensagem do feriado, não manda a do setor também (eram dois "estamos fechados" seguidos)
+  if (sincronizacao?.mensagemForaDoHorario && jaMandouMensagemDoFeriado(textoEnviado)) return;
   if (sincronizacao?.mensagemForaDoHorario) {
     if (await enviarComSeguranca(sock, numero, sincronizacao.mensagemForaDoHorario)) {
       registrarMensagem(numero, 'bot', sincronizacao.mensagemForaDoHorario);
@@ -221,7 +233,7 @@ async function tratarMensagemRecebida(sock, msg, negocio, fluxo, { canalId = nul
     registrarMensagem(numero, 'bot', resposta);
     await enviarComSeguranca(sock, numero, resposta, opcoesParaBotoes(numero, resposta, negocio, fluxo));
   }
-  await avisarSeSemAtendente(sock, numero, negocio, sincronizacao);
+  await avisarSeSemAtendente(sock, numero, negocio, sincronizacao, resposta || '');
 }
 
 /**

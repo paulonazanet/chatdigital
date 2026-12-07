@@ -268,7 +268,8 @@ async function executar(estado, contexto, fluxo, simulacao = null) {
     throw new Error(`Tipo de nó desconhecido: "${no.tipo}" (nó "${estado.no}")`);
   }
 
-  return textos.join('\n\n');
+  // bloco sem texto (ex.: transferir sem mensagem) não vira linha em branco na resposta
+  return textos.filter((t) => String(t).trim() !== '').join('\n\n');
 }
 
 /**
